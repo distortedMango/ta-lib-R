@@ -1,0 +1,622 @@
+# {talib}: Fast TA-Lib indicators and candlestick patterns for R
+
+[{talib}](https://serkor1.github.io/ta-lib-R/) provides fast R bindings
+to the [TA-Lib](https://github.com/TA-Lib/ta-lib) C library for OHLCV
+data: technical indicators, candlestick pattern recognition,
+rolling-window utilities, and composable financial charts. It is
+designed for researchers, analysts, and quant developers who need
+technical-analysis features in R without building a heavy dependency
+stack. Core computations are executed in C through
+[`.Call()`](https://rdrr.io/r/base/CallExternal.html), while charting
+support is available through optional
+[{plotly}](https://github.com/plotly/plotly.R) and
+[{ggplot2}](https://ggplot2.tidyverse.org/) integrations.[^1]
+
+The API covers 150+ [TA-Lib](https://github.com/TA-Lib/ta-lib)-backed
+functions across momentum, overlap, volatility, volume, cycle,
+price-transform, rolling-statistics, and candlestick-pattern families,
+including 61 candlestick pattern detectors.
+
+## Why {talib}?
+
+| Need | {talib} |
+|:---|:---|
+| Technical indicators | TA-Lib-backed moving averages, momentum, volatility, volume, cycle, and overlap studies |
+| Candlestick patterns | Built-in Japanese candlestick pattern recognition |
+| OHLCV workflows | Works directly with open, high, low, close, and volume columns |
+| Performance | Computation delegated to C routines through [`.Call()`](https://rdrr.io/r/base/CallExternal.html) |
+| Dependencies | Minimal required R dependencies; plotting packages are optional |
+| Charts | Composable financial charts with optional [plotly](https://plotly-r.com) and [ggplot2](https://ggplot2.tidyverse.org) support |
+
+## Installation[^2]
+
+Install the release version from CRAN:
+
+``` r
+
+install.packages("talib")
+```
+
+Install the development version from GitHub:
+
+``` r
+
+pak::pak("serkor1/ta-lib-R")
+```
+
+## Quick start
+
+All functions provide S3 methods for `<data.frame>`, `<matrix>`,
+and—where applicable—`<vector>` inputs. The general convention is
+simple: the output uses the same container type as the input.
+
+``` r
+
+## calculate the
+## relative strength index
+relative_strength_index <- talib::RSI(
+    talib::BTC
+)
+
+## display results
+tail(
+    relative_strength_index
+)
+#>                          RSI
+#> 2024-12-26 01:00:00 46.48851
+#> 2024-12-27 01:00:00 43.85488
+#> 2024-12-28 01:00:00 45.93888
+#> 2024-12-29 01:00:00 43.12301
+#> 2024-12-30 01:00:00 41.47686
+#> 2024-12-31 01:00:00 43.37358
+```
+
+Indicator outputs preserve input length, which keeps results aligned
+with the original OHLCV rows.
+
+``` r
+
+## combine multiple
+## indicators
+features <- cbind(
+    talib::relative_strength_index(talib::BTC),
+    talib::bollinger_bands(talib::BTC),
+    talib::engulfing(talib::BTC)
+)
+
+tail(features)
+#>                          RSI UpperBand MiddleBand LowerBand CDLENGULFING
+#> 2024-12-26 01:00:00 46.48851 100487.38   96698.61  92909.83           -1
+#> 2024-12-27 01:00:00 43.85488 100670.65   96512.96  92355.27            0
+#> 2024-12-28 01:00:00 45.93888 100632.13   96581.91  92531.69            0
+#> 2024-12-29 01:00:00 43.12301  99628.77   95576.60  91524.43           -1
+#> 2024-12-30 01:00:00 41.47686  96403.53   94231.31  92059.09            0
+#> 2024-12-31 01:00:00 43.37358  95441.13   93774.23  92107.34            0
+```
+
+## Charting
+
+[{talib}](https://serkor1.github.io/ta-lib-R/) comes with a composable
+charting API built on two core functions:
+[`indicator()`](https://serkor1.github.io/ta-lib-R/reference/indicator.md)
+and
+[`chart()`](https://serkor1.github.io/ta-lib-R/reference/chart.md)—both
+functions are built on `model.frame` for maximum flexibility:
+
+``` r
+
+## subset data and
+## store as 'BTC'
+BTC <- talib::BTC[1:75, ]
+
+## construct chart in a brace block
+## alternatively use `|>`
+{
+    ## initialize main chart
+    talib::chart(
+        x     = BTC,
+        title = "Bitcoin"
+    )
+
+    ## add Bollinger Bands to
+    ## the existing chart
+    talib::indicator(
+        talib::BBANDS
+    )
+
+    ## add Simple Moving Averages (SMA)
+    ## to the chart in a loop
+    for (n in seq(5, 15, by = 3)) {
+        talib::indicator(
+            talib::SMA,
+            n = n
+        )
+    }
+
+    ## similar subchart indicators
+    ## like the Relative Strength Index
+    ## can be grouped to avoid repeated
+    ## subpanels
+    talib::indicator(
+        talib::RSI(n = 10),
+        talib::RSI(n = 14),
+        talib::RSI(n = 21)
+    )
+
+    ## identify Doji patterns
+    ## and add them to the chart
+    talib::indicator(
+        talib::doji
+    )
+}
+```
+
+![](reference/figures/README-charting-example-1.png)
+
+## Implementation: {talib} vs upstream (TA-Lib Core)
+
+Functions use descriptive snake_case names, but every function is
+aliased to its [TA-Lib](https://github.com/TA-Lib/ta-lib) shorthand for
+compatibility with the broader ecosystem:
+
+| Category | TA-Lib (C) | {talib} | {talib} alias |
+|:---|:---|:---|:---|
+| Overlap Studies | `TA_BBANDS()` | [`bollinger_bands()`](https://serkor1.github.io/ta-lib-R/reference/bollinger_bands.md) | [`BBANDS()`](https://serkor1.github.io/ta-lib-R/reference/bollinger_bands.md) |
+| Momentum Indicators | `TA_CCI()` | [`commodity_channel_index()`](https://serkor1.github.io/ta-lib-R/reference/commodity_channel_index.md) | [`CCI()`](https://serkor1.github.io/ta-lib-R/reference/commodity_channel_index.md) |
+| Volume Indicators | `TA_OBV()` | [`on_balance_volume()`](https://serkor1.github.io/ta-lib-R/reference/on_balance_volume.md) | [`OBV()`](https://serkor1.github.io/ta-lib-R/reference/on_balance_volume.md) |
+| Volatility Indicators | `TA_ATR()` | [`average_true_range()`](https://serkor1.github.io/ta-lib-R/reference/average_true_range.md) | [`ATR()`](https://serkor1.github.io/ta-lib-R/reference/average_true_range.md) |
+| Price Transform | `TA_AVGPRICE()` | [`average_price()`](https://serkor1.github.io/ta-lib-R/reference/average_price.md) | [`AVGPRICE()`](https://serkor1.github.io/ta-lib-R/reference/average_price.md) |
+| Cycle Indicators | `TA_HT_SINE()` | [`sine_wave()`](https://serkor1.github.io/ta-lib-R/reference/sine_wave.md) | [`HT_SINE()`](https://serkor1.github.io/ta-lib-R/reference/sine_wave.md) |
+| Pattern Recognition | `TA_CDLHANGINGMAN()` | [`hanging_man()`](https://serkor1.github.io/ta-lib-R/reference/hanging_man.md) | [`CDLHANGINGMAN()`](https://serkor1.github.io/ta-lib-R/reference/hanging_man.md) |
+
+### Interface: R vs Python
+
+The main difference between the R and Python interfaces is how OHLCV
+series are passed into each indicator function. Below is an example of
+identifying `Doji` patterns in R and Python.
+
+In Python, each series is passed independently:
+
+``` python
+import numpy as np
+import talib
+
+o = np.array([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=float)
+h = np.array([2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], dtype=float)
+l = np.array([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], dtype=float)
+c = np.array([2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1], dtype=float)
+
+print(
+    talib.CDLDOJI(o, h, l, c)
+)
+```
+
+In R the series are passed as a tabular container:
+
+``` r
+
+ohlc <- data.frame(
+    open  = c(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+    high  = c(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2),
+    low   = c(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1),
+    close = c(2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1) 
+)
+
+talib::CDLDOJI(
+    ohlc
+)
+```
+
+All default series arguments are handled internally, and the `R`
+interface is therefore higher-level: users pass one OHLC container
+rather than manually splitting the series.
+
+## Contributing and cloning
+
+Contributions are welcome. For non-trivial changes, please open an issue
+first to discuss the proposed design, API impact, and testing approach.
+
+This repository vendors [TA-Lib](https://github.com/TA-Lib/ta-lib) as a
+Git submodule. Clone the repository with submodules enabled:
+
+``` sh
+git clone --recurse-submodules https://github.com/serkor1/ta-lib-R.git
+cd ta-lib-R
+```
+
+If you already cloned the repository without submodules, initialize them
+with:
+
+``` sh
+git submodule update --init --recursive
+```
+
+Most indicator wrappers, helper functions, documentation fragments, and
+unit tests are generated from the scripts in `codegen/`. The charting
+interface is maintained separately.
+
+Common development tasks are exposed through Make targets:
+
+``` sh
+make help
+```
+
+See CONTRIBUTING.md for the full development workflow.
+
+## Code of Conduct
+
+Please note that [{talib}](https://serkor1.github.io/ta-lib-R/) is
+released with a [Contributor Code of
+Conduct](https://contributor-covenant.org/version/2/1/CODE_OF_CONDUCT.html).
+By contributing to this project, you agree to abide by its terms.
+
+[^1]: See `benchmark/` for detailed benchmarks against
+    [{TTR}](https://serkor1.github.io/ta-lib-R/) and general performance
+    across multiple indicators.
+
+[^2]: [talib](https://serkor1.github.io/ta-lib-R/) is a compiled
+    package. CRAN binaries are available for standard platforms when
+    provided by CRAN. Source installation requires a working compiler
+    toolchain and [CMake](https://cmake.org/).
+
+# Package index
+
+## Candlestick Patterns
+
+Identify bullish, bearish, and reversal candlestick formations from OHLC
+price data. Includes classic patterns such as Doji, Hammer, Engulfing,
+Morning Star, and many more — 61 patterns in total.
+
+- [`abandoned_baby()`](https://serkor1.github.io/ta-lib-R/reference/abandoned_baby.md)
+  : Abandoned Baby
+- [`advance_block()`](https://serkor1.github.io/ta-lib-R/reference/advance_block.md)
+  : Advance Block
+- [`belt_hold()`](https://serkor1.github.io/ta-lib-R/reference/belt_hold.md)
+  : Belt Hold
+- [`break_away()`](https://serkor1.github.io/ta-lib-R/reference/break_away.md)
+  : Break Away
+- [`closing_marubozu()`](https://serkor1.github.io/ta-lib-R/reference/closing_marubozu.md)
+  : Closing Marubozu
+- [`concealing_baby_swallow()`](https://serkor1.github.io/ta-lib-R/reference/concealing_baby_swallow.md)
+  : Concealing Baby Swallow
+- [`counter_attack()`](https://serkor1.github.io/ta-lib-R/reference/counter_attack.md)
+  : Counter Attack
+- [`dark_cloud_cover()`](https://serkor1.github.io/ta-lib-R/reference/dark_cloud_cover.md)
+  : Dark Cloud Cover
+- [`doji()`](https://serkor1.github.io/ta-lib-R/reference/doji.md) :
+  Doji
+- [`doji_star()`](https://serkor1.github.io/ta-lib-R/reference/doji_star.md)
+  : Doji Star
+- [`dragonfly_doji()`](https://serkor1.github.io/ta-lib-R/reference/dragonfly_doji.md)
+  : Dragonfly Doji
+- [`engulfing()`](https://serkor1.github.io/ta-lib-R/reference/engulfing.md)
+  : Engulfing
+- [`evening_doji_star()`](https://serkor1.github.io/ta-lib-R/reference/evening_doji_star.md)
+  : Evening Doji Star
+- [`evening_star()`](https://serkor1.github.io/ta-lib-R/reference/evening_star.md)
+  : Evening Star
+- [`gaps_side_white()`](https://serkor1.github.io/ta-lib-R/reference/gaps_side_white.md)
+  : Up/Down-gap side-by-side white lines
+- [`gravestone_doji()`](https://serkor1.github.io/ta-lib-R/reference/gravestone_doji.md)
+  : Gravestone Doji
+- [`hammer()`](https://serkor1.github.io/ta-lib-R/reference/hammer.md) :
+  Hammer
+- [`hanging_man()`](https://serkor1.github.io/ta-lib-R/reference/hanging_man.md)
+  : Hanging Man
+- [`harami()`](https://serkor1.github.io/ta-lib-R/reference/harami.md) :
+  Harami
+- [`harami_cross()`](https://serkor1.github.io/ta-lib-R/reference/harami_cross.md)
+  : Harami Cross
+- [`high_wave()`](https://serkor1.github.io/ta-lib-R/reference/high_wave.md)
+  : High Wave
+- [`hikakke()`](https://serkor1.github.io/ta-lib-R/reference/hikakke.md)
+  : Hikkake
+- [`hikakke_mod()`](https://serkor1.github.io/ta-lib-R/reference/hikakke_mod.md)
+  : Hikkake Modified
+- [`homing_pigeon()`](https://serkor1.github.io/ta-lib-R/reference/homing_pigeon.md)
+  : Homing Pigeon
+- [`in_neck()`](https://serkor1.github.io/ta-lib-R/reference/in_neck.md)
+  : In Neck
+- [`inverted_hammer()`](https://serkor1.github.io/ta-lib-R/reference/inverted_hammer.md)
+  : Inverted Hammer
+- [`kicking()`](https://serkor1.github.io/ta-lib-R/reference/kicking.md)
+  : Kicking
+- [`kicking_baby_length()`](https://serkor1.github.io/ta-lib-R/reference/kicking_baby_length.md)
+  : Kicking Baby Length
+- [`ladder_bottom()`](https://serkor1.github.io/ta-lib-R/reference/ladder_bottom.md)
+  : Ladder Bottom
+- [`long_legged_doji()`](https://serkor1.github.io/ta-lib-R/reference/long_legged_doji.md)
+  : Long Legged Doji
+- [`long_line()`](https://serkor1.github.io/ta-lib-R/reference/long_line.md)
+  : Long Line
+- [`marubozu()`](https://serkor1.github.io/ta-lib-R/reference/marubozu.md)
+  : Marubozu
+- [`mat_hold()`](https://serkor1.github.io/ta-lib-R/reference/mat_hold.md)
+  : Mat Hold
+- [`matching_low()`](https://serkor1.github.io/ta-lib-R/reference/matching_low.md)
+  : Matching Low
+- [`morning_doji_star()`](https://serkor1.github.io/ta-lib-R/reference/morning_doji_star.md)
+  : Morning Doji Star
+- [`morning_star()`](https://serkor1.github.io/ta-lib-R/reference/morning_star.md)
+  : Morning Star
+- [`on_neck()`](https://serkor1.github.io/ta-lib-R/reference/on_neck.md)
+  : On-Neck
+- [`piercing()`](https://serkor1.github.io/ta-lib-R/reference/piercing.md)
+  : Piercing
+- [`rickshaw_man()`](https://serkor1.github.io/ta-lib-R/reference/rickshaw_man.md)
+  : Rickshaw Man
+- [`rise_fall_3_methods()`](https://serkor1.github.io/ta-lib-R/reference/rise_fall_3_methods.md)
+  : Rising/Falling Three Methods
+- [`separating_lines()`](https://serkor1.github.io/ta-lib-R/reference/separating_lines.md)
+  : Separating Lines
+- [`shooting_star()`](https://serkor1.github.io/ta-lib-R/reference/shooting_star.md)
+  : Shooting Star
+- [`short_line()`](https://serkor1.github.io/ta-lib-R/reference/short_line.md)
+  : Short Line Candle
+- [`spinning_top()`](https://serkor1.github.io/ta-lib-R/reference/spinning_top.md)
+  : Spinning Top
+- [`stalled_pattern()`](https://serkor1.github.io/ta-lib-R/reference/stalled_pattern.md)
+  : Stalled Pattern
+- [`stick_sandwich()`](https://serkor1.github.io/ta-lib-R/reference/stick_sandwich.md)
+  : Stick Sandwich
+- [`takuri()`](https://serkor1.github.io/ta-lib-R/reference/takuri.md) :
+  Takuri
+- [`tasuki_gap()`](https://serkor1.github.io/ta-lib-R/reference/tasuki_gap.md)
+  : Tasuki Gap
+- [`three_black_crows()`](https://serkor1.github.io/ta-lib-R/reference/three_black_crows.md)
+  : Three Black Crows
+- [`three_identical_crows()`](https://serkor1.github.io/ta-lib-R/reference/three_identical_crows.md)
+  : Identical Three Crows
+- [`three_inside()`](https://serkor1.github.io/ta-lib-R/reference/three_inside.md)
+  : Three Inside
+- [`three_line_strike()`](https://serkor1.github.io/ta-lib-R/reference/three_line_strike.md)
+  : Three-Line Strike
+- [`three_outside()`](https://serkor1.github.io/ta-lib-R/reference/three_outside.md)
+  : Three Outside
+- [`three_stars_in_the_south()`](https://serkor1.github.io/ta-lib-R/reference/three_stars_in_the_south.md)
+  : Three Stars in the South
+- [`three_white_soldiers()`](https://serkor1.github.io/ta-lib-R/reference/three_white_soldiers.md)
+  : Three White Soldiers
+- [`thrusting()`](https://serkor1.github.io/ta-lib-R/reference/thrusting.md)
+  : Thrusting
+- [`tristar()`](https://serkor1.github.io/ta-lib-R/reference/tristar.md)
+  : Tristar
+- [`two_crows()`](https://serkor1.github.io/ta-lib-R/reference/two_crows.md)
+  : Two Crows
+- [`unique_3_river()`](https://serkor1.github.io/ta-lib-R/reference/unique_3_river.md)
+  : Unique Three River
+- [`upside_gap_2_crows()`](https://serkor1.github.io/ta-lib-R/reference/upside_gap_2_crows.md)
+  : Upside Gap Two Crows
+- [`xside_gap_3_methods()`](https://serkor1.github.io/ta-lib-R/reference/xside_gap_3_methods.md)
+  : Upside/Downside Gap Three Methods
+
+## Momentum Indicators
+
+Measure the speed and strength of price movements. Includes oscillators
+and rate-of-change indicators such as RSI, MACD, Stochastic, CCI,
+Williams %R, and ADX.
+
+- [`absolute_price_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/absolute_price_oscillator.md)
+  : Absolute Price Oscillator
+- [`aroon()`](https://serkor1.github.io/ta-lib-R/reference/aroon.md) :
+  Aroon
+- [`aroon_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/aroon_oscillator.md)
+  : Aroon Oscillator
+- [`average_directional_movement_index()`](https://serkor1.github.io/ta-lib-R/reference/average_directional_movement_index.md)
+  : Average Directional Movement Index
+- [`average_directional_movement_index_rating()`](https://serkor1.github.io/ta-lib-R/reference/average_directional_movement_index_rating.md)
+  : Average Directional Movement Index Rating
+- [`balance_of_power()`](https://serkor1.github.io/ta-lib-R/reference/balance_of_power.md)
+  : Balance of Power
+- [`chande_momentum_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/chande_momentum_oscillator.md)
+  : Chande Momentum Oscillator
+- [`commodity_channel_index()`](https://serkor1.github.io/ta-lib-R/reference/commodity_channel_index.md)
+  : Commodity Channel Index
+- [`directional_movement_index()`](https://serkor1.github.io/ta-lib-R/reference/directional_movement_index.md)
+  : Directional Movement Index
+- [`extended_moving_average_convergence_divergence()`](https://serkor1.github.io/ta-lib-R/reference/extended_moving_average_convergence_divergence.md)
+  : Moving Average Convergence Divergence (Extended)
+- [`fast_stochastic()`](https://serkor1.github.io/ta-lib-R/reference/fast_stochastic.md)
+  : Fast Stochastic
+- [`fixed_moving_average_convergence_divergence()`](https://serkor1.github.io/ta-lib-R/reference/fixed_moving_average_convergence_divergence.md)
+  : Moving Average Convergence Divergence (Fixed)
+- [`intraday_movement_index()`](https://serkor1.github.io/ta-lib-R/reference/intraday_movement_index.md)
+  : Intraday Movement Index
+- [`minus_directional_indicator()`](https://serkor1.github.io/ta-lib-R/reference/minus_directional_indicator.md)
+  : Minus Directional Indicator
+- [`minus_directional_movement()`](https://serkor1.github.io/ta-lib-R/reference/minus_directional_movement.md)
+  : Minus Directional Movement
+- [`momentum()`](https://serkor1.github.io/ta-lib-R/reference/momentum.md)
+  : Momentum
+- [`money_flow_index()`](https://serkor1.github.io/ta-lib-R/reference/money_flow_index.md)
+  : Money Flow Index
+- [`moving_average_convergence_divergence()`](https://serkor1.github.io/ta-lib-R/reference/moving_average_convergence_divergence.md)
+  : Moving Average Convergence Divergence
+- [`percentage_price_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/percentage_price_oscillator.md)
+  : Percentage Price Oscillator
+- [`plus_directional_indicator()`](https://serkor1.github.io/ta-lib-R/reference/plus_directional_indicator.md)
+  : Plus Directional Indicator
+- [`plus_directional_movement()`](https://serkor1.github.io/ta-lib-R/reference/plus_directional_movement.md)
+  : Plus Directional Movement
+- [`rate_of_change()`](https://serkor1.github.io/ta-lib-R/reference/rate_of_change.md)
+  : Rate of Change
+- [`ratio_of_change()`](https://serkor1.github.io/ta-lib-R/reference/ratio_of_change.md)
+  : Ratio of Change
+- [`relative_strength_index()`](https://serkor1.github.io/ta-lib-R/reference/relative_strength_index.md)
+  : Relative Strength Index
+- [`stochastic()`](https://serkor1.github.io/ta-lib-R/reference/stochastic.md)
+  : Stochastic
+- [`stochastic_relative_strength_index()`](https://serkor1.github.io/ta-lib-R/reference/stochastic_relative_strength_index.md)
+  : Stochastic Relative Strength Index
+- [`triple_exponential_average()`](https://serkor1.github.io/ta-lib-R/reference/triple_exponential_average.md)
+  : Triple Exponential Average
+- [`ultimate_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/ultimate_oscillator.md)
+  : Ultimate Oscillator
+- [`williams_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/williams_oscillator.md)
+  : Williams %R
+
+## Overlap Studies
+
+Indicators plotted directly on the price chart. Moving averages (SMA,
+EMA, WMA, DEMA, TEMA, KAMA), Bollinger Bands, Parabolic SAR, and other
+trend-following overlays.
+
+- [`acceleration_bands()`](https://serkor1.github.io/ta-lib-R/reference/acceleration_bands.md)
+  : Acceleration Bands
+- [`bollinger_bands()`](https://serkor1.github.io/ta-lib-R/reference/bollinger_bands.md)
+  : Bollinger Bands
+- [`double_exponential_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/double_exponential_moving_average.md)
+  : Double Exponential Moving Average
+- [`exponential_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/exponential_moving_average.md)
+  : Exponential Moving Average
+- [`extended_parabolic_stop_and_reverse()`](https://serkor1.github.io/ta-lib-R/reference/extended_parabolic_stop_and_reverse.md)
+  : Parabolic Stop and Reverse (SAR) - Extended
+- [`kaufman_adaptive_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/kaufman_adaptive_moving_average.md)
+  : Kaufman Adaptive Moving Average
+- [`mesa_adaptive_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/mesa_adaptive_moving_average.md)
+  : MESA Adaptive Moving Average
+- [`parabolic_stop_and_reverse()`](https://serkor1.github.io/ta-lib-R/reference/parabolic_stop_and_reverse.md)
+  : Parabolic Stop and Reverse (SAR)
+- [`simple_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/simple_moving_average.md)
+  : Simple Moving Average
+- [`t3_exponential_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/t3_exponential_moving_average.md)
+  : Triple Exponential Moving Average (T3)
+- [`trendline()`](https://serkor1.github.io/ta-lib-R/reference/trendline.md)
+  : Hilbert Transform - Instantaneous Trendline
+- [`triangular_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/triangular_moving_average.md)
+  : Triangular Moving Average
+- [`triple_exponential_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/triple_exponential_moving_average.md)
+  : Triple Exponential Moving Average
+- [`weighted_moving_average()`](https://serkor1.github.io/ta-lib-R/reference/weighted_moving_average.md)
+  : Weighted Moving Average
+
+## Cycle Indicators
+
+Detect dominant market cycles in price data using Hilbert Transform
+methods. Estimate cycle period, phase, and the in-phase / quadrature
+components of the analytic signal.
+
+- [`dominant_cycle_period()`](https://serkor1.github.io/ta-lib-R/reference/dominant_cycle_period.md)
+  : Hilbert Transform - Dominant Cycle Period
+- [`dominant_cycle_phase()`](https://serkor1.github.io/ta-lib-R/reference/dominant_cycle_phase.md)
+  : Hilbert Transform - Dominant Cycle Phase
+- [`phasor_components()`](https://serkor1.github.io/ta-lib-R/reference/phasor_components.md)
+  : Hilbert Transform - Phasor Components
+- [`sine_wave()`](https://serkor1.github.io/ta-lib-R/reference/sine_wave.md)
+  : Hilbert Transform - SineWave
+- [`trend_cycle_mode()`](https://serkor1.github.io/ta-lib-R/reference/trend_cycle_mode.md)
+  : Hilbert Transform - Trend vs Cycle Mode
+
+## Volume Indicators
+
+Analyze trading volume to confirm price trends and spot divergences.
+Includes On-Balance Volume (OBV), Chaikin A/D Line, and A/D Oscillator.
+
+- [`chaikin_accumulation_distribution_line()`](https://serkor1.github.io/ta-lib-R/reference/chaikin_accumulation_distribution_line.md)
+  : Chaikin A/D Line
+- [`chaikin_accumulation_distribution_oscillator()`](https://serkor1.github.io/ta-lib-R/reference/chaikin_accumulation_distribution_oscillator.md)
+  : Chaikin A/D Oscillator
+- [`on_balance_volume()`](https://serkor1.github.io/ta-lib-R/reference/on_balance_volume.md)
+  : On-Balance Volume
+- [`trading_volume()`](https://serkor1.github.io/ta-lib-R/reference/trading_volume.md)
+  : Trading Volume
+
+## Volatility Indicators
+
+Quantify the degree of price variation over a given period. Includes
+Average True Range (ATR), Normalized ATR (NATR), and True Range
+(TRANGE).
+
+- [`average_true_range()`](https://serkor1.github.io/ta-lib-R/reference/average_true_range.md)
+  : Average True Range
+- [`normalized_average_true_range()`](https://serkor1.github.io/ta-lib-R/reference/normalized_average_true_range.md)
+  : Normalized Average True Range
+- [`true_range()`](https://serkor1.github.io/ta-lib-R/reference/true_range.md)
+  : True Range
+
+## Financial Charts
+
+Build interactive candlestick and OHLC charts with plotly. Layer
+technical indicators directly onto charts using the S3 plotly method
+dispatch.
+
+- [`chart()`](https://serkor1.github.io/ta-lib-R/reference/chart.md) :
+  Create an OHLC Chart
+- [`chart_themes`](https://serkor1.github.io/ta-lib-R/reference/chart_themes.md)
+  : Chart Themes
+- [`indicator()`](https://serkor1.github.io/ta-lib-R/reference/indicator.md)
+  : Add Technical Indicators to a Chart
+- [`set_theme()`](https://serkor1.github.io/ta-lib-R/reference/set_theme.md)
+  : Set or List Chart Themes
+
+## Rolling Statistics
+
+Compute rolling (moving-window) descriptive statistics over price or
+return series. Includes rolling variance, standard deviation, linear
+regression, and time series forecast.
+
+- [`rolling_beta()`](https://serkor1.github.io/ta-lib-R/reference/rolling_beta.md)
+  : Rolling Beta
+- [`rolling_correlation()`](https://serkor1.github.io/ta-lib-R/reference/rolling_correlation.md)
+  : Rolling Correlation
+- [`rolling_max()`](https://serkor1.github.io/ta-lib-R/reference/rolling_max.md)
+  : Rolling Max
+- [`rolling_min()`](https://serkor1.github.io/ta-lib-R/reference/rolling_min.md)
+  : Rolling Min
+- [`rolling_standard_deviation()`](https://serkor1.github.io/ta-lib-R/reference/rolling_standard_deviation.md)
+  : Rolling Standard Deviation
+- [`rolling_sum()`](https://serkor1.github.io/ta-lib-R/reference/rolling_sum.md)
+  : Rolling Sum
+- [`rolling_variance()`](https://serkor1.github.io/ta-lib-R/reference/rolling_variance.md)
+  : Rolling Standard Deviation
+
+## Price Transformations
+
+Transform raw OHLC prices into derived series. Average Price, Median
+Price, Typical Price, and Weighted Close Price.
+
+- [`average_price()`](https://serkor1.github.io/ta-lib-R/reference/average_price.md)
+  : Average Price
+- [`median_price()`](https://serkor1.github.io/ta-lib-R/reference/median_price.md)
+  : Median Price
+- [`midpoint_price()`](https://serkor1.github.io/ta-lib-R/reference/midpoint_price.md)
+  : Midpoint Price
+- [`typical_price()`](https://serkor1.github.io/ta-lib-R/reference/typical_price.md)
+  : Typical Price
+- [`weighted_close_price()`](https://serkor1.github.io/ta-lib-R/reference/weighted_close_price.md)
+  : Weighted Close Price
+
+## Utility Functions
+
+Utility functions used for downstream packages and wrappers that
+improves and simplifies the control-flow.
+
+- [`lookback()`](https://serkor1.github.io/ta-lib-R/reference/lookback.md)
+  : Calculate lookback period
+
+## Financial Data
+
+Built-in OHLCV datasets for examples, testing, and exploration. Includes
+daily price data for BTC, SPY, NVDA, and ATOM.
+
+- [`BTC`](https://serkor1.github.io/ta-lib-R/reference/BTC.md) : Bitcoin
+  (BTC)
+- [`SPY`](https://serkor1.github.io/ta-lib-R/reference/SPY.md) : SPDR
+  S&P 500 ETF (SPY)
+- [`NVDA`](https://serkor1.github.io/ta-lib-R/reference/NVDA.md) :
+  NVIDIA Corporation (NVDA)
+- [`ATOM`](https://serkor1.github.io/ta-lib-R/reference/ATOM.md) :
+  Cosmos (ATOM)
+
+# Articles
+
+### All vignettes
+
+- [Candlestick Pattern
+  Recognition](https://serkor1.github.io/ta-lib-R/articles/candlestick.md):
+- [Financial
+  Charts](https://serkor1.github.io/ta-lib-R/articles/charting.md):
+- [{talib}: R bindings to
+  TA-Lib](https://serkor1.github.io/ta-lib-R/articles/talib.md):
+- [Tidyverse
+  Workflows](https://serkor1.github.io/ta-lib-R/articles/tidyverse.md):
